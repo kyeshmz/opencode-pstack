@@ -100,7 +100,31 @@ class OpenCodeInstallTests(unittest.TestCase):
         self.assertIn('skills/poteto-mode/SKILL.md', poteto)
         self.assertNotIn('~/.cursor/plugins/', poteto)
         self.assertNotIn('.cursor-plugin/plugin.json', poteto)
-        self.assertIn('model: inherit-parent\n', poteto)
+        self.assertNotRegex(poteto, r'(?m)^model:')
+
+    def test_poteto_delegates_keep_their_agent_when_inheriting_the_model(self):
+        self.install()
+        poteto = (self.base / 'skills/poteto-mode/SKILL.md').read_text()
+        self.assertIn('feature, refactoring: inherit-parent',
+                      (self.base / 'instructions/pstack-models.md').read_text())
+        self.assertIn('omit `model` and keep `agent: "poteto-agent"`', poteto)
+        self.assertNotIn('spawn `general`', poteto)
+        self.assertNotIn('defaults to Opus', poteto)
+
+    def test_autopilot_dispatch_and_audit_use_opencode_tools(self):
+        self.install()
+        mode = self.base / 'skills/poteto-mode'
+        full = (mode / 'playbooks/autopilot-full.md').read_text()
+        self.assertIn('Start each owner with the `subagent` tool and `agent: "poteto-agent"`', full)
+        self.assertIn('separate Git worktree and branch', full)
+        self.assertIn('`automation.create`', full)
+        self.assertIn('trigger: {type: "every", every: "1 hour"}', full)
+        self.assertIn('to: {session: <root session ID>}', full)
+        self.assertIn('For Autopilot-stack, also include that playbook\'s path', full)
+        self.assertIn('blocked before starting owners', full)
+        self.assertIn('On hold or completion, remove the recorded automation with `automation.delete`', full)
+        self.assertNotRegex(full, r'Cursor cloud agent|/loop|path in the system prompt')
+        self.assertIn('"hourly audit tick"', (mode / 'scripts/check-plan.mjs').read_text())
 
     def test_model_choices_custom_commands_and_unrelated_files_survive_reinstall(self):
         self.install()
