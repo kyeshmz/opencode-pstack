@@ -71,11 +71,8 @@ class OpenCodeInstallTests(unittest.TestCase):
             self.assertIn('.opencode/skills/', text)
         mode = (self.base / 'skills/automate-me/SKILL.md').read_text()
         self.assertIn(str(self.base / 'skills') + '/<handle>-mode/', mode)
-        plan = (self.base / 'skills/poteto-mode/playbooks/multi-phase-plan.md').read_text()
-        self.assertIn('<target-repository>/docs/plans/<task-slug>.md', plan)
-        orchestration = (self.base / 'skills/poteto-mode/playbooks/orchestrate.md').read_text()
-        self.assertIn('<target-repository>/.opencode/pstack/runs/<run-id>/', orchestration)
-        self.assertNotIn('path in the system prompt', orchestration)
+        # orchestrate.md and the old docs/plans default path were removed upstream.
+        self.assertFalse((self.base / 'skills/poteto-mode/playbooks/orchestrate.md').exists())
 
     def test_native_overlays_and_agent_modes(self):
         self.install()
@@ -87,6 +84,47 @@ class OpenCodeInstallTests(unittest.TestCase):
             self.assertIn('mode: subagent\n', md.read_text())
             self.assertNotIn('is_background:', md.read_text())
         self.assertIn('does not provide Cursor', (self.base / 'skills/make-bot-ui/SKILL.md').read_text())
+
+    def test_installed_agents_have_no_cursor_only_wording(self):
+        self.install()
+        agents = list((self.base / 'agents').glob('*.md'))
+        self.assertTrue(agents)
+        leftover = r'~/?\.cursor/|subagent_type|AskQuestion|every Task spawn|`Task`|inherit-parent-fast'
+        for md in agents:
+            text = md.read_text()
+            self.assertIn('mode: subagent\n', text)
+            self.assertNotIn('is_background:', text)
+            self.assertNotRegex(text, leftover, msg=md.name)
+        poteto = (self.base / 'agents/poteto-agent.md').read_text()
+        self.assertIn('every subagent spawn', poteto)
+        self.assertIn('skills/poteto-mode/SKILL.md', poteto)
+        self.assertNotIn('~/.cursor/plugins/', poteto)
+        self.assertNotIn('.cursor-plugin/plugin.json', poteto)
+        self.assertNotRegex(poteto, r'(?m)^model:')
+
+    def test_poteto_delegates_keep_their_agent_when_inheriting_the_model(self):
+        self.install()
+        poteto = (self.base / 'skills/poteto-mode/SKILL.md').read_text()
+        self.assertIn('feature, refactoring: inherit-parent',
+                      (self.base / 'instructions/pstack-models.md').read_text())
+        self.assertIn('omit `model` and keep `agent: "poteto-agent"`', poteto)
+        self.assertNotIn('spawn `general`', poteto)
+        self.assertNotIn('defaults to Opus', poteto)
+
+    def test_autopilot_dispatch_and_audit_use_opencode_tools(self):
+        self.install()
+        mode = self.base / 'skills/poteto-mode'
+        full = (mode / 'playbooks/autopilot-full.md').read_text()
+        self.assertIn('Start each owner with the `subagent` tool and `agent: "poteto-agent"`', full)
+        self.assertIn('separate Git worktree and branch', full)
+        self.assertIn('`automation.create`', full)
+        self.assertIn('trigger: {type: "every", every: "1 hour"}', full)
+        self.assertIn('to: {session: <root session ID>}', full)
+        self.assertIn('For Autopilot-stack, also include that playbook\'s path', full)
+        self.assertIn('blocked before starting owners', full)
+        self.assertIn('On hold or completion, remove the recorded automation with `automation.delete`', full)
+        self.assertNotRegex(full, r'Cursor cloud agent|/loop|path in the system prompt')
+        self.assertIn('"hourly audit tick"', (mode / 'scripts/check-plan.mjs').read_text())
 
     def test_model_choices_custom_commands_and_unrelated_files_survive_reinstall(self):
         self.install()
@@ -163,8 +201,8 @@ class OpenCodeInstallTests(unittest.TestCase):
         for tree in ('skills', 'agents', 'scripts', 'opencode', 'docs'):
             shutil.copytree(ROOT / tree, source / tree, ignore=shutil.ignore_patterns('__pycache__', 'node_modules'))
         shutil.copy2(ROOT / 'INSTALL.md', source / 'INSTALL.md')
-        skill = source / 'skills/reflect/SKILL.md'
-        skill.write_text(skill.read_text().replace('### 1. Locate the active transcript', '### New upstream wording'))
+        skill = source / 'skills/poteto-mode/SKILL.md'
+        skill.write_text(skill.read_text().replace('set their own `subagent_type`', '### New upstream wording'))
         result = subprocess.run([
             sys.executable, str(source / 'scripts/install-opencode.py'), str(source), str(self.base),
         ], capture_output=True, text=True, env=self.environment)
